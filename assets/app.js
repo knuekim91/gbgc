@@ -187,13 +187,18 @@
    * 창고에 있는 업무의 "원래 부서" — 제목 앞 [부서명] 에서 읽습니다.
    * 창고 밖이거나 표시가 없으면 빈 값입니다.
    */
+  /** 보관(창고) 업무인가. 새 방식은 상태, 예전 방식은 창고 부서 칸으로 봅니다. */
+  function isArchived(l) {
+    return l.status === '보관' || String(l.dept || '').trim() === archiveDept();
+  }
+  /** 보관된 업무의 원래 부서. 예전 방식이면 제목의 [부서]를 읽습니다. */
   function archivedFrom(l) {
-    if (String(l.dept || '').trim() !== archiveDept()) return '';
+    if (!isArchived(l)) return '';
+    if (String(l.dept || '').trim() !== archiveDept()) return String(l.dept).trim();
     var m = /^\[([^\]]+)\]/.exec(String(l.title || '').trim());
     var back = m ? m[1].trim() : '';
     return state.depts.indexOf(back) >= 0 ? back : '';
   }
-
   /** 보낼 수 있었던 사람이면 되돌릴 수도 있어야 합니다. */
   function canRestore(l) {
     var back = archivedFrom(l);
@@ -383,8 +388,9 @@
     // 부서 단위로 묶습니다.
     var groups = [], index = {};
     links.forEach(function (l) {
-      if (!index[l.dept]) { index[l.dept] = { dept: l.dept, items: [] }; groups.push(index[l.dept]); }
-      index[l.dept].items.push(l);
+      var key = isArchived(l) ? archiveDept() : l.dept;
+      if (!index[key]) { index[key] = { dept: key, items: [] }; groups.push(index[key]); }
+      index[key].items.push(l);
     });
 
     // 편집 권한이 있는데 아직 링크가 없는 부서도 카드로 보여 줍니다.
@@ -507,7 +513,8 @@
           '<span class="item-main">' +
             '<span class="item-title" title="' + esc(l.title) + '">' + esc(l.title) + '</span>' +
             '<span class="item-meta">' +
-              (showDept ? '<span class="tag dept" style="--dept:' + deptColor(l.dept) + '">' + esc(l.dept) + '</span>' : '') +
+              (showDept || isArchived(l) ? '<span class="tag dept" style="--dept:' + deptColor(archivedFrom(l) || l.dept) + '">' + esc(archivedFrom(l) || l.dept) + '</span>' : '') +
+              (l.done === '완료' ? '<span class="tag done">완료</span>' : '') +
               dateTag(l) +
               progressTag(l) +
               (l.note ? '<span class="tag">' + esc(l.note) + '</span>' : '') +
@@ -594,7 +601,7 @@
   /** 업무의 일정 구간을 구합니다. 시작·마감 한쪽만 있으면 하루짜리입니다. */
   function evRange(l) {
     var s = parseYMD(l.start), e = parseYMD(l.deadline);
-    if (!s && !e) return null;
+    if (!s && !e) { s = e = parseYMD(l.createdAt); if (!s) return null; }
     if (!s) s = e;
     if (!e) e = s;
     if (s > e) { var t = s; s = e; e = t; }
@@ -1165,7 +1172,7 @@
       var back = archivedFrom(item);
       var bare = String(item.title || '').replace(/^\[[^\]]+\]\s*/, '');
       if (!confirm('"' + bare + '"' + NL + NL + back + ' 로 되돌립니다.' + NL +
-                   '제목 앞의 [' + back + '] 를 떼고 그 부서 맨 위에 놓습니다.')) return;
+                   '그 부서 맨 위에 다시 놓습니다.')) return;
 
       el.disabled = true;
       api('restoreLink', { id: rid }).then(function (d) {
@@ -1308,7 +1315,7 @@
 
     // 이미 등록된 업무이고, 창고에 있지 않을 때만 보냅니다.
     var box = archiveDept();
-    $('#archiveBtn').hidden = !(link && link.id && link.dept !== box);
+    $('#archiveBtn').hidden = !(link && link.id && !isArchived(link));
     if (!$('#dlgLink').open) $('#dlgLink').showModal();
     setTimeout(function () { (link ? f.title : f.url).focus(); }, 40);
   }
@@ -1468,7 +1475,7 @@
     var box = archiveDept();
     var msg = '"' + f.title.value.trim() + '"' + '\n\n' +
       '정말로 ' + box + ' 로 보내겠습니까?\n\n' +
-      '목록에서 내려가고 제목 앞에 [' + f.dept.value + '] 가 붙습니다.\n' +
+      '원래 부서 ' + f.dept.value + ' 칸에서는 빠지고, 창고와 달력에서 계속 볼 수 있습니다.\n' +
       '지워지는 것은 아니며 ' + box + ' 카드에서 계속 보실 수 있습니다.';
     if (!confirm(msg)) return;
 

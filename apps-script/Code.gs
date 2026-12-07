@@ -30,7 +30,8 @@ var MAX_FILES = 3;        // 업무 하나에 붙일 수 있는 첨부 개수
 
 // track / target / email 은 뒤에 덧붙였습니다. 기존 시트를 쓰던 중이라면
 // 메뉴 [경북여상 허브 > 시트 열 최신화] 를 한 번 실행해 주세요.
-var LINK_COLS = ['id','dept','title','url','type','note','deadline','sort','active','updatedBy','updatedAt','track','target','desc','fileId','fileName','fileUrl','files','start'];
+var LINK_COLS = ['id','dept','title','url','type','note','deadline','sort','active','updatedBy','updatedAt','track','target','desc','fileId','fileName','fileUrl','files','start','status','createdAt','archivedAt'];
+var SHEET_HISTORY = 'history';
 var USER_COLS = ['name','dept','role','salt','hash','mustChange','updatedAt','email','lastLogin'];
 var TEACHER_COLS = ['name','dept','title','group'];
 
@@ -468,7 +469,8 @@ function actSaveLink(req) {
     target: Number(link.target) || '',
     desc: String(link.desc || '').trim(),
     fileId: '', fileName: '', fileUrl: '',   // 예전 한 개짜리 칸은 더 쓰지 않습니다
-    files: JSON.stringify(cleanFiles(link.files))
+    files: JSON.stringify(cleanFiles(link.files)),
+    status: '진행', createdAt: now(), archivedAt: ''
   };
 
   if (id) {
@@ -477,6 +479,9 @@ function actSaveLink(req) {
     if (found < 0) throw new Error('수정할 링크를 찾을 수 없습니다.');
     assertCanEdit(me, rows[found].dept);
     record.sort = Number(rows[found].sort) || record.sort;
+    record.status = String(rows[found].status || '').trim() || '진행';
+    record.createdAt = rows[found].createdAt || record.createdAt;
+    record.archivedAt = rows[found].archivedAt || '';
     // 목록에서 빠진 첨부만 휴지통으로 보냅니다.
     var keep = cleanFiles(link.files).map(function (f) { return f.id; });
     parseFiles(rows[found]).forEach(function (f) {
@@ -486,6 +491,7 @@ function actSaveLink(req) {
   } else {
     sh.appendRow(LINK_COLS.map(function (c) { return record[c]; }));
   }
+  logHistory(me, record.id, id ? '수정' : '등록', title);
   CacheService.getScriptCache().remove('p_' + record.id);   // 수합 현황 캐시 무효화
   return { ok: true, link: record, links: readLinks() };
 }
@@ -499,83 +505,45 @@ function actSaveLink(req) {
 function actArchiveLink(req) {
   var me = requireUser(req);
   assertHasEmail(me);
-
   var id = String(req.id || '');
-  var box = archiveDept();
   var sh = sheet(SHEET_LINKS);
   var rows = readSheet(sh, LINK_COLS);
-
   for (var i = 0; i < rows.length; i++) {
     if (rows[i].id !== id) continue;
-
-    var from = String(rows[i].dept || '').trim();
-    if (from === box) throw new Error('이미 창고에 있는 업무입니다.');
-    assertCanEdit(me, from);
-
-    var title = String(rows[i].title || '').trim();
-    // 이미 [부서명] 이 붙어 있으면 또 붙이지 않습니다.
-    if (title.indexOf('[' + from + ']') !== 0) title = '[' + from + '] ' + title;
-
-    // 자리를 먼저 구합니다. rows[i] 를 고친 뒤에 구하면 자기 자신까지
-    // 세어 버려, 옮겨 갈 곳의 맨 위가 아닌 엉뚱한 자리가 나올 수 있습니다.
-    var seat = nextSort(rows, box);         // 창고 안에서 가장 최근 자리
-
+    if (linkStatus(rows[i]) === '보관') throw new Error('이미 창고에 있는 업무입니다.');
+    assertCanEdit(me, String(rows[i].dept || '').trim());
     var record = rows[i];
-    record.dept = box;
-    record.title = title;
-    record.sort = seat;
+    record.status = '보관';
+    record.archivedAt = now();
     record.updatedBy = me.name;
     record.updatedAt = now();
-
     writeRow(sh, i + 2, LINK_COLS, record);
-    return { ok: true, links: readLinks(), archived: box };
+    logHistory(me, id, '보관', record.title);
+    return { ok: true, links: readLinks(), archived: archiveDept() };
   }
   throw new Error('보낼 업무를 찾을 수 없습니다.');
 }
 
-/**
- * 창고에 넣은 업무를 원래 부서로 되돌립니다.
- *
- * 제목 앞의 [부서명] 을 읽어 어디로 돌려보낼지 정합니다.
- * 되돌릴 수 있는 사람은 "그 부서를 맡은 선생님"입니다.
- * 보낼 수 있었던 사람이면 되돌릴 수도 있어야 앞뒤가 맞습니다.
- */
+/** 창고에 있던 업무를 원래 부서로 되돌립니다(부서는 그대로, 상태만 '진행'). */
 function actRestoreLink(req) {
   var me = requireUser(req);
   assertHasEmail(me);
-
   var id = String(req.id || '');
-  var box = archiveDept();
   var sh = sheet(SHEET_LINKS);
   var rows = readSheet(sh, LINK_COLS);
-
   for (var i = 0; i < rows.length; i++) {
     if (rows[i].id !== id) continue;
-    if (String(rows[i].dept || '').trim() !== box) throw new Error('창고에 있는 업무가 아닙니다.');
-
-    var title = String(rows[i].title || '').trim();
-    var m = /^\[([^\]]+)\]\s*(.*)$/.exec(title);
-    if (!m) {
-      throw new Error('원래 부서를 알 수 없습니다. 관리자 선생님께 부탁해 주세요.');
-    }
-
-    var back = m[1].trim();
-    if (deptList().indexOf(back) < 0) {
-      throw new Error('"' + back + '" 부서가 지금은 없습니다. 관리자 선생님께 부탁해 주세요.');
-    }
-    assertCanEdit(me, back);      // 그 부서를 맡은 사람만
-
-    var seat = nextSort(rows, back);        // 돌아갈 부서의 맨 위 자리
-
+    if (linkStatus(rows[i]) !== '보관') throw new Error('창고에 있는 업무가 아닙니다.');
+    var dept = String(rows[i].dept || '').trim();
+    assertCanEdit(me, dept);
     var record = rows[i];
-    record.dept = back;
-    record.title = m[2].trim() || title;
-    record.sort = seat;
+    record.status = '진행';
+    record.archivedAt = '';
     record.updatedBy = me.name;
     record.updatedAt = now();
-
     writeRow(sh, i + 2, LINK_COLS, record);
-    return { ok: true, links: readLinks(), restored: back };
+    logHistory(me, id, '되돌림', record.title);
+    return { ok: true, links: readLinks(), restored: dept };
   }
   throw new Error('되돌릴 업무를 찾을 수 없습니다.');
 }
@@ -590,6 +558,7 @@ function actDeleteLink(req) {
     if (rows[i].id === id) {
       assertCanEdit(me, rows[i].dept);
       parseFiles(rows[i]).forEach(function (f) { trashFile(f.id); });
+      logHistory(me, id, '삭제', rows[i].title);
       sh.deleteRow(i + 2);
       return { ok: true, links: readLinks() };
     }
@@ -1164,10 +1133,93 @@ function readLinks() {
       l.deadline = asDateText(l.deadline);
       l.start = asDateText(l.start);
       l.updatedAt = asDateText(l.updatedAt);
+      l.createdAt = asDateText(l.createdAt);
+      l.archivedAt = asDateText(l.archivedAt);
       l.files = parseFiles(l);
+      l.status = linkStatus(l);
+      var d = dueInfo(l);
+      l.when = d.when;                                   // 달력에 올라가는 날짜
+      l.done = l.status === '보관' ? '보관' : (d.endTo && todayText() > d.endTo ? '완료' : '진행');
       return l;
     })
     .sort(function (a, b) { return a.sort - b.sort; });
+}
+
+/** 상태. 예전 방식(부서가 창고)으로 남은 업무도 '보관'으로 읽습니다. */
+function linkStatus(l) {
+  var st = String(l.status || '').trim();
+  if (st) return st;
+  return String(l.dept || '').trim() === archiveDept() ? '보관' : '진행';
+}
+
+function todayText() { return Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd'); }
+
+/**
+ * 달력 날짜와 완료 기준.
+ *  - 시작일·마감일이 있으면 그 기간을 씁니다. 마감(없으면 시작) 날짜가 지나면 완료.
+ *  - 날짜가 없으면 등록일을 날짜로 씁니다. 등록한 달이 끝나면 완료.
+ */
+function dueInfo(l) {
+  var start = String(l.start || '').slice(0, 10), end = String(l.deadline || '').slice(0, 10);
+  if (start || end) return { when: start || end, endTo: end || start };
+  var created = String(l.createdAt || '').slice(0, 10);
+  if (!created) return { when: '', endTo: '' };
+  var p = created.split('-');
+  var last = Utilities.formatDate(new Date(+p[0], +p[1], 0), tz(), 'yyyy-MM-dd');
+  return { when: created, endTo: last };
+}
+
+/** 변경 이력: 누가 언제 무엇을 했는지 한 줄씩 남깁니다. */
+function logHistory(me, id, action, title) {
+  try {
+    var s = ss().getSheetByName(SHEET_HISTORY);
+    if (!s) { s = ss().insertSheet(SHEET_HISTORY); s.appendRow(['at', 'by', 'id', 'action', 'title']); }
+    s.appendRow([now(), me ? me.name : '', id, action, String(title || '')]);
+  } catch (e) { /* 이력 기록 실패가 저장을 막지 않게 합니다 */ }
+}
+
+/**
+ * [1회용] 예전 구조를 새 구조로 옮깁니다. 편집기에서 한 번만 실행하세요.
+ *  1) 시트 사본을 먼저 만듭니다(백업).
+ *  2) 창고 부서 업무: 제목의 [부서]를 읽어 부서 칸으로 옮기고, 상태를 '보관'으로 둡니다.
+ *  3) 상태가 비어 있으면 '진행', 등록일이 비어 있으면 최종 수정일로 채웁니다.
+ * 두 번 실행해도 안전합니다(이미 옮긴 줄은 그대로 둡니다).
+ */
+function migrateToStatusModel() {
+  var spread = ss();
+  var backup = DriveApp.getFileById(spread.getId()).makeCopy(
+    '[백업] ' + spread.getName() + ' ' + Utilities.formatDate(new Date(), tz(), 'yyyyMMdd-HHmm'));
+  var sh = sheet(SHEET_LINKS);
+  var n = LINK_COLS.length;
+  // 새 열 제목 달기
+  var head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), n)).getValues()[0];
+  for (var c = 0; c < n; c++) if (String(head[c] || '').trim() === '') sh.getRange(1, c + 1).setValue(LINK_COLS[c]);
+
+  var values = sh.getDataRange().getValues();
+  var box = archiveDept(), names = deptList();
+  var fixed = 0, unknown = 0, total = 0, out = [];
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][0]).trim() === '') continue;
+    var o = {};
+    for (var k = 0; k < n; k++) o[LINK_COLS[k]] = values[r][k] === null ? '' : values[r][k];
+    total++;
+    var dept = String(o.dept || '').trim(), title = String(o.title || '').trim();
+    if (dept === box) {
+      var m = /^\[([^\]]+)\]\s*(.*)$/.exec(title);
+      if (m && names.indexOf(m[1].trim()) >= 0) { o.dept = m[1].trim(); o.title = m[2].trim() || title; fixed++; }
+      else unknown++;                                   // 원래 부서를 알 수 없으면 창고에 그대로 둡니다
+      o.status = '보관';
+      o.archivedAt = o.archivedAt || o.updatedAt || '';
+    }
+    o.status = String(o.status || '').trim() || '진행';
+    o.createdAt = o.createdAt || o.updatedAt || '';
+    out.push(LINK_COLS.map(function (col) { return o[col]; }));
+  }
+  if (out.length) sh.getRange(2, 1, out.length, n).setValues(out);
+  var msg = '백업: ' + backup.getName() + '\n업무 ' + total + '건 확인, 창고에서 부서로 옮김 ' + fixed + '건' +
+            (unknown ? ', 원래 부서를 알 수 없음 ' + unknown + '건(창고에 그대로)' : '');
+  Logger.log(msg);
+  return msg;
 }
 
 function asDateText(v) {
