@@ -552,10 +552,10 @@
         '</button>' +
         '<div class="item-tools">' +
           '<button class="tool star' + (starred ? ' on' : '') + '" type="button" data-star="' + esc(l.id) +
-            '" aria-label="즐겨찾기">' + (starred ? '★' : '☆') + '</button>' +
+            '" aria-label="즐겨찾기" title="' + (starred ? '즐겨찾기 해제' : '즐겨찾기에 추가') + '">' + (starred ? '★' : '☆') + '</button>' +
           (l.url
             ? '<a class="tool" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer" aria-label="새 탭에서 열기" title="새 탭에서 열기">↗</a>' +
-              '<button class="tool" type="button" data-copy="' + esc(l.id) + '" aria-label="주소 복사">⧉</button>'
+              '<button class="tool" type="button" data-copy="' + esc(l.id) + '" aria-label="주소 복사" title="링크 주소 복사">⧉</button>'
             : '') +
           (editable && canReorder()
             ? '<button class="tool" type="button" data-move="up" data-id="' + esc(l.id) + '"' +
@@ -568,8 +568,8 @@
                 ' title="' + esc(archivedFrom(l)) + ' 로 되돌리기" aria-label="원래 부서로 되돌리기">↩</button>'
             : '') +
           (editable
-            ? '<button class="tool" type="button" data-edit="' + esc(l.id) + '" aria-label="수정">✎</button>' +
-              '<button class="tool" type="button" data-del="' + esc(l.id) + '" aria-label="삭제">🗑</button>'
+            ? '<button class="tool" type="button" data-edit="' + esc(l.id) + '" aria-label="수정" title="업무 수정">✎</button>' +
+              '<button class="tool" type="button" data-del="' + esc(l.id) + '" aria-label="삭제" title="업무 삭제">🗑</button>'
             : '') +
         '</div>' +
       '</div>' +
@@ -1340,7 +1340,6 @@
 
     // 이미 등록된 업무이고, 창고에 있지 않을 때만 보냅니다.
     var box = archiveDept();
-    $('#archiveBtn').hidden = !(link && link.id && !isArchived(link));
     if (!$('#dlgLink').open) $('#dlgLink').showModal();
     setTimeout(function () { (link ? f.title : f.url).focus(); }, 40);
   }
@@ -1495,29 +1494,6 @@
     }, 50);
   }
 
-  $('#archiveBtn').addEventListener('click', function () {
-    var f = $('#linkForm');
-    var box = archiveDept();
-    var msg = '"' + f.title.value.trim() + '"' + '\n\n' +
-      '정말로 ' + box + ' 로 보내겠습니까?\n\n' +
-      '원래 부서 ' + f.dept.value + ' 칸에서는 빠지고, 창고와 달력에서 계속 볼 수 있습니다.\n' +
-      '지워지는 것은 아니며 ' + box + ' 카드에서 계속 보실 수 있습니다.';
-    if (!confirm(msg)) return;
-
-    var btn = $('#archiveBtn');
-    btn.disabled = true; btn.textContent = '보내는 중…';
-
-    api('archiveLink', { id: f.id.value }).then(function (d) {
-      state.links = d.links;
-      $('#dlgLink').close();
-      renderAll();
-      toast(d.archived + ' 로 보냈습니다');
-    }).catch(function (err) {
-      showErr(f, err.message);
-    }).then(function () {
-      btn.disabled = false; btn.textContent = '📦 창고로 보내기';
-    });
-  });
 
   /* 비밀번호 재설정 — 등록된 이메일로 코드를 받아 새로 정합니다. */
   $('#forgotBtn').addEventListener('click', function () {
