@@ -313,6 +313,8 @@
         var cell = String(g[wk.row][2 + d] || '');
         var items = cell.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== '-'; });
         var dt = addD(wk.mon, d);
+        // 2027년 1월 이후는 예전 시트 데이터를 쓰지 않습니다(방과후 시스템 데이터만 표시).
+        if (dt >= new Date(2027, 0, 1)) items = [];
         // 방과후 시스템(Supabase)의 공개 일정: 날짜별 강좌를 칸에 함께 표시합니다.
         var ymd = addD(wk.mon, d);
         var key = ymd.getFullYear() + '-' + ('0' + (ymd.getMonth() + 1)).slice(-2) + '-' + ('0' + ymd.getDate()).slice(-2);
