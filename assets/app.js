@@ -426,11 +426,15 @@
     board.innerHTML = groups.map(function (g) {
       var editable = canEdit(g.dept);
       // 창고는 업무가 쌓여 길어지므로 처음엔 일부만 보여 주고 '더 보기'로 펼칩니다(검색 중에는 전부).
-      var isArch = g.dept === archiveDept(), ARCH_SHOW = 5;
+      var isArch = g.dept === archiveDept(), ARCH_SHOW = 5, DEPT_SHOW = 10;
       var shown = g.items, hiddenN = 0;
       if (isArch && !state.q && !state.archOpen && shown.length > ARCH_SHOW) {
         hiddenN = shown.length - ARCH_SHOW; shown = shown.slice(0, ARCH_SHOW);
       }
+      // 부서 업무가 10건을 넘으면 나머지는 접어 둡니다. 검색·달력에는 계속 나옵니다.
+      var deptOpen = !!(state.deptOpen && state.deptOpen[g.dept]);
+      var deptFold = !isArch && !state.q && !deptOpen && g.items.length > DEPT_SHOW;
+      if (deptFold) { hiddenN = g.items.length - DEPT_SHOW; shown = g.items.slice(0, DEPT_SHOW); }
       return '<section class="card" style="--dept:' + deptColor(g.dept) + '">' +
         '<div class="card-head">' +
           '<h2>' + esc(g.dept) + '</h2>' +
@@ -446,13 +450,26 @@
             }).join('') + '</ul>' +
             (isArch && !state.q && g.items.length > ARCH_SHOW
               ? '<button type="button" class="arch-more" data-archmore>' + (state.archOpen ? '접기' : '더 보기 (' + hiddenN + '건)') + '</button>'
-              : '')
+              : '') +
+            (deptFold
+              ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '">더 보기 (' + hiddenN + '건 · 검색하면 전체 보임)</button>'
+              : (!isArch && !state.q && deptOpen && g.items.length > DEPT_SHOW
+                  ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '">접기</button>'
+                  : ''))
           : '<p class="empty-dept">아직 등록된 업무가 없습니다. ＋ 를 눌러 추가해 주세요.</p>') +
       '</section>';
     }).join('');
   }
 
   $('#board').addEventListener('click', function (e) {
+    var dm = e.target.closest('[data-deptmore]');
+    if (dm) {
+      state.deptOpen = state.deptOpen || {};
+      var dk = dm.dataset.deptmore;
+      state.deptOpen[dk] = !state.deptOpen[dk];
+      renderBoard();
+      return;
+    }
     if (!e.target.closest('[data-archmore]')) return;
     state.archOpen = !state.archOpen;
     renderBoard();
