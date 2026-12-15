@@ -385,6 +385,13 @@
     var board = $('#board');
     var stateEl = $('#state');
 
+    // 카드에는 진행 중인 업무만 둡니다. 완료·보관 업무는 검색과 달력에서만 보입니다.
+    // 창고 필터를 직접 고른 경우와 검색 중에는 전부 보여 줍니다.
+    var hideDone = !state.q && state.filter !== archiveDept();
+    if (hideDone) {
+      links = links.filter(function (l) { return !isArchived(l) && l.done !== '완료'; });
+    }
+
     // 부서 단위로 묶습니다.
     var groups = [], index = {};
     links.forEach(function (l) {
