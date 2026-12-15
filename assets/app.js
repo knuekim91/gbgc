@@ -426,15 +426,15 @@
     board.innerHTML = groups.map(function (g) {
       var editable = canEdit(g.dept);
       // 창고는 업무가 쌓여 길어지므로 처음엔 일부만 보여 주고 '더 보기'로 펼칩니다(검색 중에는 전부).
-      var isArch = g.dept === archiveDept(), ARCH_SHOW = 5, DEPT_SHOW = 10;
+      var isArch = g.dept === archiveDept(), ARCH_SHOW = 5, DEPT_STEP = 5;
       var shown = g.items, hiddenN = 0;
       if (isArch && !state.q && !state.archOpen && shown.length > ARCH_SHOW) {
         hiddenN = shown.length - ARCH_SHOW; shown = shown.slice(0, ARCH_SHOW);
       }
-      // 부서 업무가 10건을 넘으면 나머지는 접어 둡니다. 검색·달력에는 계속 나옵니다.
-      var deptOpen = !!(state.deptOpen && state.deptOpen[g.dept]);
-      var deptFold = !isArch && !state.q && !deptOpen && g.items.length > DEPT_SHOW;
-      if (deptFold) { hiddenN = g.items.length - DEPT_SHOW; shown = g.items.slice(0, DEPT_SHOW); }
+      // 부서 업무는 5건씩 보여 주고, '더 보기'를 누를 때마다 5건씩 늘립니다. 검색·달력에는 계속 나옵니다.
+      var deptLimit = (state.deptLimit && state.deptLimit[g.dept]) || DEPT_STEP;
+      var deptFold = !isArch && !state.q && g.items.length > deptLimit;
+      if (deptFold) { hiddenN = g.items.length - deptLimit; shown = g.items.slice(0, deptLimit); }
       return '<section class="card" style="--dept:' + deptColor(g.dept) + '">' +
         '<div class="card-head">' +
           '<h2>' + esc(g.dept) + '</h2>' +
@@ -451,11 +451,12 @@
             (isArch && !state.q && g.items.length > ARCH_SHOW
               ? '<button type="button" class="arch-more" data-archmore>' + (state.archOpen ? '접기' : '더 보기 (' + hiddenN + '건)') + '</button>'
               : '') +
-            (deptFold
-              ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '">더 보기 (' + hiddenN + '건 · 검색하면 전체 보임)</button>'
-              : (!isArch && !state.q && deptOpen && g.items.length > DEPT_SHOW
-                  ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '">접기</button>'
-                  : ''))
+            (!isArch && !state.q && (deptFold || deptLimit > DEPT_STEP)
+              ? '<div class="dept-more">' +
+                  (deptFold ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '" data-dir="more">더 보기 (' + Math.min(DEPT_STEP, hiddenN) + '건 추가 · 남은 ' + hiddenN + '건)</button>' : '') +
+                  (deptLimit > DEPT_STEP ? '<button type="button" class="arch-more" data-deptmore="' + esc(g.dept) + '" data-dir="less">처음으로 접기</button>' : '') +
+                '</div>'
+              : '')
           : '<p class="empty-dept">아직 등록된 업무가 없습니다. ＋ 를 눌러 추가해 주세요.</p>') +
       '</section>';
     }).join('');
@@ -464,9 +465,9 @@
   $('#board').addEventListener('click', function (e) {
     var dm = e.target.closest('[data-deptmore]');
     if (dm) {
-      state.deptOpen = state.deptOpen || {};
-      var dk = dm.dataset.deptmore;
-      state.deptOpen[dk] = !state.deptOpen[dk];
+      state.deptLimit = state.deptLimit || {};
+      var dk = dm.dataset.deptmore, cur = state.deptLimit[dk] || 5;
+      state.deptLimit[dk] = dm.dataset.dir === 'less' ? 5 : cur + 5;
       renderBoard();
       return;
     }
