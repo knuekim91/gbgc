@@ -313,6 +313,10 @@
         var cell = String(g[wk.row][2 + d] || '');
         var items = cell.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== '-'; });
         var dt = addD(wk.mon, d);
+        // 방과후 시스템(Supabase)의 공개 일정: 날짜별 강좌를 칸에 함께 표시합니다.
+        var ymd = addD(wk.mon, d);
+        var key = ymd.getFullYear() + '-' + ('0' + (ymd.getMonth() + 1)).slice(-2) + '-' + ('0' + ymd.getDate()).slice(-2);
+        if (SUPA_BY_DATE[key]) SUPA_BY_DATE[key].forEach(function (b) { if (items.indexOf(b) < 0) items.push(b); });
         // 다른 부서 운영 강좌(공무원반): 운영 기간 안의 해당 요일에 자동으로 표시합니다.
         EXTRA.forEach(function (ex) {
           var isOff = ex.off.some(function (r) { return dt >= r[0] && dt <= r[1]; });
@@ -338,6 +342,41 @@
       return { scope: 'week', empty: true, week: (wmon.getMonth() + 1) + '.' + wmon.getDate() + ' - ' + (fri.getMonth() + 1) + '.' + fri.getDate(), note: note };
     }
     return { scope: 'week', week: pick.label, days: days(pick), note: note };
+  }
+
+  var SUPA_URL = 'https://nensyggbmtcsdtrpxmqh.supabase.co';
+  var SUPA_KEY = 'sb_publishable_14Wq_YuZZE6xoenPtUdkUA_IQL0LlJB';   // 공개 키(웹에 공개되어도 되는 값)
+  var SUPA_BY_DATE = {};   // 'YYYY-MM-DD' → [유형 이름…]
+
+  /** 공개 일정 함수 호출. 실패하면 null 을 돌려 주고, 시트 일정만 보입니다. */
+  function getPublicSchedule() {
+    return fetch(SUPA_URL + '/rest/v1/rpc/as_public_schedule', {
+      method: 'POST',
+      headers: { 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_term: null })
+    }).then(function (r) { if (!r.ok) throw new Error('일정 응답 ' + r.status); return r.json(); })
+      .catch(function () { return null; });
+  }
+
+  /** 받은 강좌를 날짜 칸(SUPA_BY_DATE)과 날짜별 상세(DATED)에 넣습니다. */
+  function applyPublicSchedule(rows) {
+    SUPA_BY_DATE = {};
+    if (!rows || !rows.length) return;
+    rows.forEach(function (r) {
+      if (r.status === 'cancelled') return;
+      var ban = String(r.type_name || '').trim();
+      if (!ban) return;
+      var gyosi = String(r.period || '').split(' (')[0];
+      (r.dates || []).forEach(function (k) {
+        (SUPA_BY_DATE[k] = SUPA_BY_DATE[k] || []);
+        if (SUPA_BY_DATE[k].indexOf(ban) < 0) SUPA_BY_DATE[k].push(ban);
+        var p = k.split('-'), md = (+p[1]) + '/' + (+p[2]);
+        DATED[ban] = DATED[ban] || {};
+        DATED[ban][md] = DATED[ban][md] || [];
+        DATED[ban][md].push({ gyosi: gyosi, teacher: r.teacher || '', course: r.subject || '', room: r.room || '', grade: '' });
+        COURSES[ban] = COURSES[ban] || {};
+      });
+    });
   }
 
   function dayCardsHtml(days) {
@@ -441,11 +480,13 @@
     var getCSV = function (url) { return fetch(url, { redirect: 'follow' }).then(function (r) { if (!r.ok) throw new Error('시트 응답 ' + r.status); return r.text(); }); };
     Promise.all([
       getCSV(CSV_URL),
-      getCSV(COURSE_URL).catch(function () { return ''; })   // 강좌개설 못 읽어도 일정은 보이게
+      getCSV(COURSE_URL).catch(function () { return ''; }),   // 강좌개설 못 읽어도 일정은 보이게
+      getPublicSchedule()                                   // Supabase 공개 일정(없어도 시트로 보임)
     ]).then(function (res) {
       GRID = parseCSV(res[0]);
       COURSES = {}; if (res[1]) parseCourses(parseCSV(res[1]));
       addExtraCourses();
+      applyPublicSchedule(res[2]);
       renderScope();
     }).catch(function (e) { showError('일정을 불러오지 못했습니다.' + NL + e.message + NL + '잠시 후 새로고침해 주세요.'); });
   }
