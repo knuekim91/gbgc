@@ -353,7 +353,7 @@
     return fetch(SUPA_URL + '/rest/v1/rpc/as_public_schedule', {
       method: 'POST',
       headers: { 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_term: null })
+      body: JSON.stringify({ p_from: '2026-01-01', p_to: '2027-12-31' })   // 달력에 보일 기간 전체
     }).then(function (r) { if (!r.ok) throw new Error('일정 응답 ' + r.status); return r.json(); })
       .catch(function () { return null; });
   }
