@@ -375,7 +375,8 @@
       (r.dates || []).forEach(function (k) {
         (SUPA_BY_DATE[k] = SUPA_BY_DATE[k] || []);
         if (SUPA_BY_DATE[k].indexOf(ban) < 0) SUPA_BY_DATE[k].push(ban);
-        var ptxt = String((r.date_periods && r.date_periods[k]) || r.period || '').trim();
+        // 교시만 표시합니다(예: "1·2교시"). 시간대(08:40~10:30)는 생략합니다.
+        var ptxt = String((r.date_periods && r.date_periods[k]) || r.period || '').split(' (')[0].trim();
         // 과목명을 함께 적어서 어느 강좌가 몇 교시인지 한눈에 보이게 합니다.
         // 과목 · 교사 · 교실까지 함께 적어서 공식 방과후 페이지와 같은 정보를 보이게 합니다.
         if (ptxt && r.subject) ptxt = String(r.subject).trim() + (r.teacher ? ' ' + String(r.teacher).trim() : '') + ' ' + ptxt + (r.room ? ' · ' + String(r.room).trim() : '');
