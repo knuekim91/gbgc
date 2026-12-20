@@ -35,6 +35,7 @@
   .as-items { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
   .as-items li { background: var(--panel-2); border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 8px; padding: 7px 9px; font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.35; }
   .as-empty { color: var(--ink-3); font-size: 12.5px; padding: 10px 9px; }
+  .as-time { font-size: 11.5px; color: var(--ink-2); padding: 0 9px 8px; line-height: 1.4; }
 
   .as-wk { margin-bottom: 18px; }
   .as-wklabel { font-size: 14px; font-weight: 800; color: var(--ink-2); margin: 0 0 8px; padding-left: 2px; display: flex; align-items: center; gap: 8px; }
@@ -325,7 +326,7 @@
           var inPlan = ex.dates ? ex.dates.indexOf((dt.getMonth() + 1) + '/' + dt.getDate()) >= 0 : (dt >= ex.from && dt <= ex.to && !isOff);
           if (ex.days[names[d]] && inPlan && items.indexOf(ex.ban) < 0) items.push(ex.ban);
         });
-        out.push({ name: names[d], date: (dt.getMonth() + 1) + '/' + dt.getDate(), isToday: dt.getTime() === today.getTime(), items: items });
+        out.push({ name: names[d], date: (dt.getMonth() + 1) + '/' + dt.getDate(), isToday: dt.getTime() === today.getTime(), items: items, times: PERIOD_BY_DATE[key] || [] });
       }
       return out;
     }
@@ -349,6 +350,7 @@
   var SUPA_URL = 'https://nensyggbmtcsdtrpxmqh.supabase.co';
   var SUPA_KEY = 'sb_publishable_14Wq_YuZZE6xoenPtUdkUA_IQL0LlJB';   // 공개 키(웹에 공개되어도 되는 값)
   var SUPA_BY_DATE = {};   // 'YYYY-MM-DD' → [유형 이름…]
+  var PERIOD_BY_DATE = {}; // 'YYYY-MM-DD' → ['1·2교시 (08:40~10:30)', …] 운영시간 표시용
 
   /** 공개 일정 함수 호출. 실패하면 null 을 돌려 주고, 시트 일정만 보입니다. */
   function getPublicSchedule() {
@@ -363,6 +365,7 @@
   /** 받은 강좌를 날짜 칸(SUPA_BY_DATE)과 날짜별 상세(DATED)에 넣습니다. */
   function applyPublicSchedule(rows) {
     SUPA_BY_DATE = {};
+    PERIOD_BY_DATE = {};
     if (!rows || !rows.length) return;
     rows.forEach(function (r) {
       if (r.status === 'cancelled') return;
@@ -372,6 +375,11 @@
       (r.dates || []).forEach(function (k) {
         (SUPA_BY_DATE[k] = SUPA_BY_DATE[k] || []);
         if (SUPA_BY_DATE[k].indexOf(ban) < 0) SUPA_BY_DATE[k].push(ban);
+        var ptxt = String((r.date_periods && r.date_periods[k]) || r.period || '').trim();
+        if (ptxt) {
+          (PERIOD_BY_DATE[k] = PERIOD_BY_DATE[k] || []);
+          if (PERIOD_BY_DATE[k].indexOf(ptxt) < 0) PERIOD_BY_DATE[k].push(ptxt);
+        }
         var p = k.split('-'), md = (+p[1]) + '/' + (+p[2]);
         DATED[ban] = DATED[ban] || {};
         DATED[ban][md] = DATED[ban][md] || [];
@@ -389,9 +397,12 @@
       // 강좌개설에 있는 반이 그날 있으면 클릭해서 상세를 볼 수 있습니다.
       var progs = (day.items || []).filter(function (x) { return COURSES[x]; });
       var clk = progs.length ? ' clickable" data-progs="' + esc(progs.join('|')) + '" data-date="' + esc(day.date) + '" data-yo="' + esc(day.name) + '"' : '"';
+      var tline = (day.times && day.times.length)
+        ? '<div class="as-time">⏰ ' + day.times.map(esc).join('<br>⏰ ') + '</div>'
+        : '';
       return '<div class="as-day' + (day.isToday ? ' today' : '') + clk + '>' +
         '<div class="as-dhead"><span class="as-dname">' + esc(day.name) + '</span>' +
-        '<span class="as-ddate">' + esc(day.date) + '</span></div>' + items + '</div>';
+        '<span class="as-ddate">' + esc(day.date) + '</span></div>' + items + tline + '</div>';
     }).join('') + '</div>';
   }
 
