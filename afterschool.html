@@ -335,6 +335,7 @@
       var mo = base.getMonth();
       var list = weeks.filter(function (w) { return w.mon.getMonth() === mo; });
       return { scope: 'month', title: base.getFullYear() + '년 ' + (mo + 1) + '월', note: note,
+        rng: [new Date(year, mo, 1), new Date(year, mo + 1, 0)],
         weeks: list.map(function (w) { return { label: w.label, days: days(w), isThisWeek: sameWeek(w.mon) }; }) };
     }
     var wmon = addD(base, -((base.getDay() + 6) % 7));
@@ -344,13 +345,14 @@
       var fri = addD(wmon, 4);
       return { scope: 'week', empty: true, week: (wmon.getMonth() + 1) + '.' + wmon.getDate() + ' - ' + (fri.getMonth() + 1) + '.' + fri.getDate(), note: note };
     }
-    return { scope: 'week', week: pick.label, days: days(pick), note: note };
+    return { scope: 'week', week: pick.label, days: days(pick), note: note, rng: [wmon, addD(wmon, 6)] };
   }
 
   var SUPA_URL = 'https://nensyggbmtcsdtrpxmqh.supabase.co';
   var SUPA_KEY = 'sb_publishable_14Wq_YuZZE6xoenPtUdkUA_IQL0LlJB';   // 공개 키(웹에 공개되어도 되는 값)
   var SUPA_BY_DATE = {};   // 'YYYY-MM-DD' → [유형 이름…]
   var PERIOD_BY_DATE = {}; // 'YYYY-MM-DD' → ['1·2교시 (08:40~10:30)', …] 운영시간 표시용
+  var GYOSI_BY_DATE = {};  // 'YYYY-MM-DD' → ['1·2교시', '3·4교시'] 운영시간 안내(교시만)
 
   /** 공개 일정 함수 호출. 실패하면 null 을 돌려 주고, 시트 일정만 보입니다. */
   function getPublicSchedule() {
@@ -366,6 +368,7 @@
   function applyPublicSchedule(rows) {
     SUPA_BY_DATE = {};
     PERIOD_BY_DATE = {};
+    GYOSI_BY_DATE = {};
     if (!rows || !rows.length) return;
     rows.forEach(function (r) {
       if (r.status === 'cancelled') return;
@@ -377,6 +380,10 @@
         if (SUPA_BY_DATE[k].indexOf(ban) < 0) SUPA_BY_DATE[k].push(ban);
         // 교시만 표시합니다(예: "1·2교시"). 시간대(08:40~10:30)는 생략합니다.
         var ptxt = String((r.date_periods && r.date_periods[k]) || r.period || '').split(' (')[0].trim();
+        if (ptxt) {
+          (GYOSI_BY_DATE[k] = GYOSI_BY_DATE[k] || []);
+          if (GYOSI_BY_DATE[k].indexOf(ptxt) < 0) GYOSI_BY_DATE[k].push(ptxt);
+        }
         // 과목명을 함께 적어서 어느 강좌가 몇 교시인지 한눈에 보이게 합니다.
         // 과목 · 교사 · 교실까지 함께 적어서 공식 방과후 페이지와 같은 정보를 보이게 합니다.
         if (ptxt && r.subject) ptxt = String(r.subject).trim() + (r.teacher ? ' ' + String(r.teacher).trim() : '') + ' ' + ptxt + (r.room ? ' · ' + String(r.room).trim() : '');
@@ -463,8 +470,23 @@
     lab.hidden = false; view.hidden = false;
     // 새로 그릴 때 상세는 접고(선택 해제), 운영시간안내만 보입니다.
     $('#detail').hidden = true; view.classList.remove('has-sel');
-    var noteTxt = d.note || '';
-    EXTRA.forEach(function (ex) { if (noteTxt.indexOf(ex.ban) < 0) noteTxt += (noteTxt ? String.fromCharCode(10) : '') + ex.info; });
+    // 보고 있는 기간에 맞는 운영시간만 보입니다(2학기 안내가 겨울방학에 나오지 않도록).
+    var rng = d.rng || [new Date(2000, 0, 1), new Date(2100, 0, 1)];
+    var overlaps = function (a, b) { return a <= rng[1] && b >= rng[0]; };
+    var noteTxt = '';
+    if (!overlaps(new Date(2027, 0, 1), new Date(2100, 0, 1)) && d.note) noteTxt = d.note;
+    EXTRA.forEach(function (ex) {
+      if (ex.from && ex.to && overlaps(ex.from, ex.to) && noteTxt.indexOf(ex.ban) < 0) noteTxt += (noteTxt ? String.fromCharCode(10) : '') + ex.info;
+    });
+    // 겨울방학(2027) 기간: 방과후 시스템에 설정한 교시(예: 1·2교시, 3·4교시)를 보여 줍니다.
+    var wint = {};
+    Object.keys(GYOSI_BY_DATE).forEach(function (k) {
+      var p = k.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
+      if (dt < rng[0] || dt > rng[1]) return;
+      GYOSI_BY_DATE[k].forEach(function (g) { wint[g] = true; });
+    });
+    var wintList = Object.keys(wint);
+    if (wintList.length) noteTxt = (noteTxt ? noteTxt + String.fromCharCode(10) : '') + '겨울방학 운영 교시: ' + wintList.join(' · ');
     if (noteTxt) { $('#note').textContent = noteTxt; $('#noteBox').hidden = false; }
     $('#detailRow').hidden = false;
     // 주 보기: 오늘 수업이 있으면 오늘 강좌 상세를 기본으로 펼쳐 보여 줍니다.
