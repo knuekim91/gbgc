@@ -376,6 +376,8 @@
         (SUPA_BY_DATE[k] = SUPA_BY_DATE[k] || []);
         if (SUPA_BY_DATE[k].indexOf(ban) < 0) SUPA_BY_DATE[k].push(ban);
         var ptxt = String((r.date_periods && r.date_periods[k]) || r.period || '').trim();
+        // 과목명을 함께 적어서 어느 강좌가 몇 교시인지 한눈에 보이게 합니다.
+        if (ptxt && r.subject) ptxt = String(r.subject).trim() + ' ' + ptxt;
         if (ptxt) {
           (PERIOD_BY_DATE[k] = PERIOD_BY_DATE[k] || []);
           if (PERIOD_BY_DATE[k].indexOf(ptxt) < 0) PERIOD_BY_DATE[k].push(ptxt);
